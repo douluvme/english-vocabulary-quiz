@@ -14,10 +14,10 @@ async function Weeks() {
       <div className="rounded-lg border border-dashed border-zinc-300 p-6 text-center dark:border-zinc-700">
         <p className="mb-4 text-zinc-600 dark:text-zinc-400">아직 등록된 단어장이 없습니다.</p>
         <Link
-          href="/upload"
+          href="/admin"
           className="inline-flex h-12 items-center rounded-lg bg-emerald-600 px-5 font-semibold text-white hover:bg-emerald-700"
         >
-          엑셀로 단어장 추가
+          관리자 메뉴에서 단어장 추가
         </Link>
       </div>
     );
@@ -47,8 +47,8 @@ export default function Home() {
         <Weeks />
       </Suspense>
       <footer className="mt-auto pt-6 text-center text-sm">
-        <Link href="/upload" className="text-zinc-500 underline underline-offset-4 hover:text-zinc-800 dark:hover:text-zinc-200">
-          단어장 추가 (엑셀 업로드)
+        <Link href="/admin" className="text-zinc-500 underline underline-offset-4 hover:text-zinc-800 dark:hover:text-zinc-200">
+          관리자 메뉴
         </Link>
       </footer>
     </main>

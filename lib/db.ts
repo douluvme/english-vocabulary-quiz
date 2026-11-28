@@ -14,11 +14,13 @@ interface Db {
   exec(sql: string): Promise<void>;
 }
 
-const SCHEMA_SQL = `
+export const SCHEMA_SQL = `
+-- cycle_mcq / cycle_short: 객관식·주관식은 서로 별개의 단어 풀을 쓰므로 소진 후 리셋 횟수도 모드별로 센다.
 CREATE TABLE IF NOT EXISTS weeks (
   id SERIAL PRIMARY KEY,
   start_date DATE NOT NULL UNIQUE,
-  cycle INT NOT NULL DEFAULT 1,
+  cycle_mcq INT NOT NULL DEFAULT 1,
+  cycle_short INT NOT NULL DEFAULT 1,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE TABLE IF NOT EXISTS words (
@@ -52,6 +54,28 @@ CREATE TABLE IF NOT EXISTS quiz_run_items (
 CREATE INDEX IF NOT EXISTS quiz_run_items_run_idx ON quiz_run_items(run_id);
 -- 업로드 원본을 보관한 Object Storage 키. 저장소를 쓰지 않으면 NULL.
 ALTER TABLE weeks ADD COLUMN IF NOT EXISTS source_key TEXT;
+
+-- 마이그레이션: 예전 스키마(주차당 cycle 하나, 두 모드가 공유)에서 모드별 사이클로.
+-- 예전 cycle 값을 두 모드에 그대로 복사한다. 기존 quiz_runs.cycle 값과 맞아서 기록이 그대로 이어진다.
+-- 예전 버전 코드가 함께 돌고 있어도 깨지지 않도록 예전 cycle 컬럼은 지우지 않고 남겨 둔다(더 이상 쓰지 않음).
+ALTER TABLE weeks ADD COLUMN IF NOT EXISTS cycle_mcq INT;
+ALTER TABLE weeks ADD COLUMN IF NOT EXISTS cycle_short INT;
+DO $$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM information_schema.columns
+     WHERE table_schema = current_schema() AND table_name = 'weeks' AND column_name = 'cycle'
+  ) THEN
+    UPDATE weeks SET cycle_mcq = cycle WHERE cycle_mcq IS NULL;
+    UPDATE weeks SET cycle_short = cycle WHERE cycle_short IS NULL;
+  END IF;
+END $$;
+UPDATE weeks SET cycle_mcq = 1 WHERE cycle_mcq IS NULL;
+UPDATE weeks SET cycle_short = 1 WHERE cycle_short IS NULL;
+ALTER TABLE weeks ALTER COLUMN cycle_mcq SET DEFAULT 1;
+ALTER TABLE weeks ALTER COLUMN cycle_mcq SET NOT NULL;
+ALTER TABLE weeks ALTER COLUMN cycle_short SET DEFAULT 1;
+ALTER TABLE weeks ALTER COLUMN cycle_short SET NOT NULL;
 `;
 
 async function createPgDb(url: string): Promise<Db> {

@@ -12,12 +12,23 @@ import type { ImportRow } from "./excel";
 
 export type Mode = "mcq" | "short";
 
+export const MODES: readonly Mode[] = ["mcq", "short"];
+
+// 객관식·주관식은 서로 별개의 단어 풀을 쓴다. 풀을 모두 쓰면 그 모드의 사이클만 올라가서 처음부터 다시 시작한다.
+// 컬럼 이름은 이 상수에서만 만들어 SQL에 끼워 넣는다(사용자 입력을 쓰지 않는다).
+const CYCLE_COLUMN: Record<Mode, "cycle_mcq" | "cycle_short"> = {
+  mcq: "cycle_mcq",
+  short: "cycle_short",
+};
+
 export interface WeekSummary {
   id: number;
   startDate: string; // YYYY-MM-DD
   total: number;
-  used: number; // 현재 사이클에서 이미 출제된 단어 수
-  cycle: number;
+  /** 모드별로, 현재 사이클에서 이미 출제된 단어 수 */
+  used: Record<Mode, number>;
+  /** 모드별 사이클(1부터. 풀을 모두 쓰고 다시 시작할 때마다 +1) */
+  cycle: Record<Mode, number>;
   inProgress: { runId: number; mode: Mode; answered: number; total: number }[];
 }
 
@@ -26,15 +37,20 @@ export async function listWeeks(): Promise<WeekSummary[]> {
   const weeks = await db.query<{
     id: number;
     start_date: string;
-    cycle: number;
+    cycle_mcq: number;
+    cycle_short: number;
     total: number;
-    used: number;
+    used_mcq: number;
+    used_short: number;
   }>(`
-    SELECT w.id, w.start_date::text AS start_date, w.cycle,
+    SELECT w.id, w.start_date::text AS start_date, w.cycle_mcq, w.cycle_short,
       (SELECT count(*)::int FROM words x WHERE x.week_id = w.id) AS total,
       (SELECT count(DISTINCT i.word_id)::int
          FROM quiz_run_items i JOIN quiz_runs r ON r.id = i.run_id
-        WHERE r.week_id = w.id AND r.cycle = w.cycle) AS used
+        WHERE r.week_id = w.id AND r.mode = 'mcq' AND r.cycle = w.cycle_mcq) AS used_mcq,
+      (SELECT count(DISTINCT i.word_id)::int
+         FROM quiz_run_items i JOIN quiz_runs r ON r.id = i.run_id
+        WHERE r.week_id = w.id AND r.mode = 'short' AND r.cycle = w.cycle_short) AS used_short
     FROM weeks w
     ORDER BY w.start_date DESC
   `);
@@ -42,26 +58,51 @@ export async function listWeeks(): Promise<WeekSummary[]> {
     id: number;
     week_id: number;
     mode: Mode;
+    cycle: number;
     answered: number;
     total: number;
   }>(`
-    SELECT r.id, r.week_id, r.mode,
+    SELECT r.id, r.week_id, r.mode, r.cycle,
       count(i.answered_at)::int AS answered, count(i.id)::int AS total
     FROM quiz_runs r JOIN quiz_run_items i ON i.run_id = r.id
     WHERE r.finished_at IS NULL
     GROUP BY r.id
     ORDER BY r.id
   `);
-  return weeks.map((w) => ({
-    id: w.id,
-    startDate: w.start_date,
-    total: w.total,
-    used: w.used,
-    cycle: w.cycle,
-    inProgress: runs
-      .filter((r) => r.week_id === w.id)
-      .map((r) => ({ runId: r.id, mode: r.mode, answered: r.answered, total: r.total })),
-  }));
+  return weeks.map((w) => {
+    const cycle = { mcq: w.cycle_mcq, short: w.cycle_short };
+    return {
+      id: w.id,
+      startDate: w.start_date,
+      total: w.total,
+      used: { mcq: w.used_mcq, short: w.used_short },
+      cycle,
+      // 현재 사이클의 풀던 퀴즈만 "이어서 풀기" 대상이다(startQuiz가 재개하는 것과 같은 기준).
+      inProgress: runs
+        .filter((r) => r.week_id === w.id && r.cycle === cycle[r.mode])
+        .map((r) => ({ runId: r.id, mode: r.mode, answered: r.answered, total: r.total })),
+    };
+  });
+}
+
+/**
+ * 주차의 퀴즈 진행을 처음으로 되돌린다(관리자 메뉴).
+ * - 지정한 모드의 사이클을 올려서 그 모드의 "이미 출제된 단어" 기록을 비운다.
+ * - 그 모드에서 풀던(끝나지 않은) 퀴즈는 삭제한다. 이미 끝난 퀴즈의 기록과 결과는 남는다.
+ * - 다른 모드의 진행은 건드리지 않는다.
+ */
+export async function resetWeek(weekId: number, modes: readonly Mode[]): Promise<void> {
+  if (modes.length === 0) return;
+  const db = await getDb();
+  await db.tx(async (q) => {
+    const locked = await q("SELECT id FROM weeks WHERE id = $1 FOR UPDATE", [weekId]);
+    if (locked.length === 0) throw new Error("존재하지 않는 주차입니다.");
+    for (const mode of modes) {
+      const col = CYCLE_COLUMN[mode];
+      await q(`UPDATE weeks SET ${col} = ${col} + 1 WHERE id = $1`, [weekId]);
+      await q("DELETE FROM quiz_runs WHERE week_id = $1 AND mode = $2 AND finished_at IS NULL", [weekId, mode]);
+    }
+  });
 }
 
 interface WordRow {
@@ -74,14 +115,16 @@ interface WordRow {
 /**
  * 퀴즈를 시작한다.
  * - 같은 주차·같은 모드로 풀던 퀴즈가 있으면 이어서 푼다.
- * - 아니면 이번 사이클에서 아직 출제되지 않은 단어 중 40개를 무작위로 뽑는다.
- * - 남은 단어가 없으면(400개 모두 소진) 사이클을 올려 처음부터 다시 시작한다.
+ * - 아니면 같은 모드의 이번 사이클에서 아직 출제되지 않은 단어 중 40개를 무작위로 뽑는다.
+ *   (다른 모드에서 출제된 단어는 상관하지 않는다 — 두 모드의 풀은 별개다.)
+ * - 남은 단어가 없으면(그 모드에서 400개 모두 소진) 그 모드의 사이클을 올려 처음부터 다시 시작한다.
  */
 export async function startQuiz(weekId: number, mode: Mode): Promise<number> {
   const db = await getDb();
+  const cycleCol = CYCLE_COLUMN[mode];
   return db.tx(async (q) => {
     const weeks = await q<{ id: number; cycle: number }>(
-      "SELECT id, cycle FROM weeks WHERE id = $1 FOR UPDATE",
+      `SELECT id, ${cycleCol} AS cycle FROM weeks WHERE id = $1 FOR UPDATE`,
       [weekId],
     );
     if (weeks.length === 0) throw new Error("존재하지 않는 주차입니다.");
@@ -101,14 +144,14 @@ export async function startQuiz(weekId: number, mode: Mode): Promise<number> {
     );
     if (allWords.length === 0) throw new Error("이 주차에는 단어가 없습니다.");
 
-    // 객관식·주관식은 하나의 단어 풀을 공유한다. 그래서 여기에는 mode 조건이 없다:
-    // 어느 모드의 회차에서든 이번 사이클에 출제된 단어는 (아직 풀지 않은 문제 포함) 모두 제외한다.
+    // 객관식·주관식은 별개의 단어 풀을 쓴다. 그래서 같은 모드(r.mode = $3)의 회차에서 출제된 단어만 제외한다
+    // (아직 풀지 않은 문제 포함). 다른 모드에서 쓴 단어는 제외하지 않는다.
     const loadCandidates = async () =>
       q<{ word_id: number }>(
         `SELECT DISTINCT i.word_id FROM quiz_run_items i
            JOIN quiz_runs r ON r.id = i.run_id
-          WHERE r.week_id = $1 AND r.cycle = $2`,
-        [weekId, cycle],
+          WHERE r.week_id = $1 AND r.cycle = $2 AND r.mode = $3`,
+        [weekId, cycle, mode],
       ).then((used) => {
         const usedSet = new Set(used.map((u) => u.word_id));
         return allWords.filter((w) => !usedSet.has(w.id));
@@ -116,9 +159,9 @@ export async function startQuiz(weekId: number, mode: Mode): Promise<number> {
 
     let candidates = await loadCandidates();
     if (candidates.length === 0) {
-      // 주차의 단어를 모두 사용했으므로 처음 상태로 되돌린다.
+      // 이 모드에서 주차의 단어를 모두 사용했으므로 이 모드만 처음 상태로 되돌린다.
       cycle += 1;
-      await q("UPDATE weeks SET cycle = $2 WHERE id = $1", [weekId, cycle]);
+      await q(`UPDATE weeks SET ${cycleCol} = $2 WHERE id = $1`, [weekId, cycle]);
       candidates = allWords;
     }
 

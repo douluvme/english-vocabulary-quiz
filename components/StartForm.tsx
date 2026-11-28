@@ -9,7 +9,8 @@ export interface WeekOption {
   id: number;
   label: string; // "12월 1주 (12/1~)"
   total: number;
-  used: number;
+  /** 모드별로 현재 사이클에서 이미 출제된 단어 수 (객관식·주관식은 별개의 풀) */
+  used: Record<Mode, number>;
   inProgress: { mode: Mode; answered: number; total: number }[];
 }
 
@@ -51,8 +52,8 @@ export function StartForm({ weeks }: { weeks: WeekOption[] }) {
         </select>
         {week && (
           <span className="text-sm text-zinc-500">
-            출제 진행 {week.used}/{week.total}
-            {week.used >= week.total && " · 다음 퀴즈부터 처음으로 돌아갑니다"}
+            {MODE_NAME[mode]} 출제 진행 {week.used[mode]}/{week.total}
+            {week.used[mode] >= week.total && " · 다음 퀴즈부터 처음으로 돌아갑니다"}
           </span>
         )}
       </label>
