@@ -23,12 +23,18 @@ npm test         # 단위 + DB 통합 테스트
 
 `DATABASE_URL`이 없으면 `.data/pglite`에 파일로 저장되는 임베디드 Postgres(PGlite)를 씁니다. 설치할 것이 없습니다.
 
-## 배포 (Vercel + Neon)
+## 배포 (Vercel + Supabase)
 
-1. [Neon](https://neon.tech)에서 프로젝트를 만들고 **Pooled connection** 문자열을 복사합니다.
-2. 이 폴더를 GitHub 저장소로 올리고 [Vercel](https://vercel.com)에서 가져옵니다(Import).
-3. Vercel 프로젝트의 Environment Variables에 `DATABASE_URL`을 위 문자열로 등록하고 배포합니다.
-4. 테이블은 첫 요청 때 자동으로 만들어집니다(`CREATE TABLE IF NOT EXISTS`). 별도 마이그레이션 단계가 없습니다.
+1. [Supabase](https://supabase.com)에서 프로젝트를 만듭니다. 리전은 사용자와 가까운 곳(한국이면 Seoul, `ap-northeast-2`)으로 고릅니다.
+2. Connect 화면에서 **Transaction pooler**(6543 포트) 연결 문자열을 복사합니다.
+   - 직접 연결(`db.<프로젝트>.supabase.co`)은 IPv6 전용이라 IPv4 환경(Vercel, 일부 네트워크)에서 접속되지 않습니다.
+   - 비밀번호는 영문·숫자만 쓰세요. `#`, `@`, `/` 같은 문자는 URL 인코딩(`%23`, `%40`, `%2F`)을 해야 하고, `.env` 파일에서는 `#` 뒤가 주석으로 잘립니다.
+3. 이 폴더를 GitHub 저장소로 올리고 [Vercel](https://vercel.com)에서 가져옵니다(Import).
+4. Vercel 프로젝트의 Environment Variables에 `DATABASE_URL`을 위 문자열로 등록하고 배포합니다.
+5. 테이블은 첫 요청 때 자동으로 만들어집니다(`CREATE TABLE IF NOT EXISTS`). 별도 마이그레이션 단계가 없습니다.
+6. 함수 리전은 [vercel.json](vercel.json)에서 서울(`icn1`)로 고정해 두었습니다. DB와 같은 지역이어야 쿼리 왕복이 빠릅니다. DB 리전을 바꾸면 이 값도 함께 바꾸세요.
+
+`scripts/latency.mjs`로 DB 연결 지연을 비교할 수 있습니다(읽기 전용).
 
 ## 주의
 

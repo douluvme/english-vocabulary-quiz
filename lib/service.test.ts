@@ -1,4 +1,8 @@
-// 서비스 계층 통합 테스트: 메모리 PGlite로 실제 SQL을 돌린다. (DATABASE_URL 없이)
+// 서비스 계층 통합 테스트: 기본은 메모리 PGlite로 실제 SQL을 돌린다.
+//
+// TEST_DATABASE_URL을 주면 그 Postgres(예: Neon)로 돌린다. 이때는 반드시 전용 스키마(quiz_test)를
+// 가리켜야 하고, 아니면 실제 데이터를 건드리지 않도록 테스트를 즉시 중단한다.
+//   TEST_DATABASE_URL='postgres://...?options=-c%20search_path%3Dquiz_test' npm test
 import { beforeAll, describe, expect, it } from "vitest";
 import type * as Service from "./service";
 
@@ -12,8 +16,30 @@ const rows = Array.from({ length: 400 }, (_, i) => ({
 }));
 
 beforeAll(async () => {
-  delete process.env.DATABASE_URL;
-  process.env.PGLITE_DIR = "memory://";
+  const testUrl = process.env.TEST_DATABASE_URL;
+  if (testUrl) {
+    const { Pool } = await import("pg");
+    const pool = new Pool({ connectionString: testUrl, max: 1 });
+    const [{ s }] = (await pool.query("SELECT current_schema() AS s")).rows;
+    const [{ n }] = (
+      await pool.query(
+        `SELECT count(*)::int AS n FROM information_schema.tables
+          WHERE table_schema = current_schema()
+            AND table_name IN ('weeks', 'words', 'quiz_runs', 'quiz_run_items')`,
+      )
+    ).rows;
+    await pool.end();
+    // 실제 데이터 보호: 전용 스키마(quiz_test)이거나, 앱 테이블이 아직 없는 새 DB일 때만 실행한다.
+    if (s !== "quiz_test" && n > 0) {
+      throw new Error(
+        `TEST_DATABASE_URL이 quiz_test 스키마가 아니고(${s}) 이미 앱 테이블이 있습니다. 실제 데이터 보호를 위해 중단합니다.`,
+      );
+    }
+    process.env.DATABASE_URL = testUrl;
+  } else {
+    delete process.env.DATABASE_URL;
+    process.env.PGLITE_DIR = "memory://";
+  }
   svc = await import("./service");
   const res = await svc.importWeek("2026-12-07", rows);
   weekId = res.weekId;
@@ -139,5 +165,86 @@ describe("회차 누적과 주차 리셋", () => {
     const afterReset = (await svc.listWeeks())[0];
     expect(afterReset.cycle).toBe(2);
     expect(afterReset.used).toBe(40);
+  });
+});
+
+describe("객관식과 주관식은 하나의 단어 풀을 공유한다", () => {
+  // 앞선 테스트와 섞이지 않도록 새 주차를 쓴다.
+  const firstMeaning = (word: string) => `뜻${word.replace("word", "")}-가`;
+
+  async function play(weekId: number, mode: "mcq" | "short") {
+    const runId = await svc.startQuiz(weekId, mode);
+    const asked: string[] = [];
+    for (;;) {
+      const view = await svc.getRunView(runId);
+      if (!view?.question) break;
+      const q = view.question;
+      asked.push(q.word);
+      // 객관식은 정답 보기, 주관식은 여러 뜻 중 첫 번째 뜻을 낸다.
+      const answer = mode === "mcq" ? correctMeaning(q.word) : firstMeaning(q.word);
+      expect((await svc.submitAnswer(runId, q.itemId, answer)).isCorrect).toBe(true);
+    }
+    return asked;
+  }
+
+  it("한 모드에서 출제된 단어는 다른 모드에서 다시 나오지 않고, 진행 수는 모드와 무관하게 누적된다", async () => {
+    const { weekId: w } = await svc.importWeek("2026-12-14", rows);
+    const usedOf = async () => (await svc.listWeeks()).find((x) => x.id === w)!.used;
+
+    const mcq1 = await play(w, "mcq");
+    expect(await usedOf()).toBe(40);
+
+    const short1 = await play(w, "short");
+    expect(await usedOf()).toBe(80);
+    expect(short1.filter((x) => mcq1.includes(x))).toEqual([]);
+
+    const mcq2 = await play(w, "mcq");
+    expect(await usedOf()).toBe(120);
+    expect(mcq2.filter((x) => mcq1.includes(x) || short1.includes(x))).toEqual([]);
+
+    const short2 = await play(w, "short");
+    expect(short2.filter((x) => [...mcq1, ...short1, ...mcq2].includes(x))).toEqual([]);
+
+    // 이 주차를 두 모드로 번갈아 풀어 400개를 모두 소진하면 사이클이 리셋된다. 매번 서로 겹치지 않아야 한다.
+    const seen = new Set([...mcq1, ...short1, ...mcq2, ...short2]);
+    let mode: "mcq" | "short" = "mcq";
+    while ((await usedOf()) < 400) {
+      for (const word of await play(w, mode)) {
+        expect(seen.has(word)).toBe(false);
+        seen.add(word);
+      }
+      mode = mode === "mcq" ? "short" : "mcq";
+    }
+    expect(seen.size).toBe(400);
+    const week = (await svc.listWeeks()).find((x) => x.id === w)!;
+    expect(week).toMatchObject({ used: 400, cycle: 1 });
+  });
+
+  it("다른 모드의 풀던 퀴즈가 있어도 그 문제들은 새 퀴즈에서 제외된다", async () => {
+    const { weekId: w } = await svc.importWeek("2026-12-21", rows);
+    const mcqRun = await svc.startQuiz(w, "mcq"); // 풀지 않고 남겨 둔다
+    const reserved = new Set<string>();
+    for (;;) {
+      // 문제는 하나씩 풀어야 다음 문제가 보이므로, 39문제를 풀면서 단어를 기록한다.
+      const v = await svc.getRunView(mcqRun);
+      if (!v?.question) break;
+      reserved.add(v.question.word);
+      await svc.submitAnswer(mcqRun, v.question.itemId, correctMeaning(v.question.word));
+      if (reserved.size === 39) break; // 마지막 1문제는 남겨 둔다(진행 중 상태)
+    }
+    expect((await svc.getRunView(mcqRun))!.finished).toBe(false);
+
+    const shortRun = await svc.startQuiz(w, "short");
+    expect(shortRun).not.toBe(mcqRun);
+    const asked: string[] = [];
+    for (;;) {
+      const v = await svc.getRunView(shortRun);
+      if (!v?.question) break;
+      asked.push(v.question.word);
+      await svc.submitAnswer(shortRun, v.question.itemId, firstMeaning(v.question.word));
+    }
+    const remainingMcq = (await svc.getRunView(mcqRun))!.question!.word; // 남겨 둔 1문제
+    expect(asked).toHaveLength(40);
+    expect(asked.filter((x) => reserved.has(x) || x === remainingMcq)).toEqual([]);
   });
 });

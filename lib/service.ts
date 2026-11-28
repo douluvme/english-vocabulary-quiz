@@ -101,6 +101,8 @@ export async function startQuiz(weekId: number, mode: Mode): Promise<number> {
     );
     if (allWords.length === 0) throw new Error("이 주차에는 단어가 없습니다.");
 
+    // 객관식·주관식은 하나의 단어 풀을 공유한다. 그래서 여기에는 mode 조건이 없다:
+    // 어느 모드의 회차에서든 이번 사이클에 출제된 단어는 (아직 풀지 않은 문제 포함) 모두 제외한다.
     const loadCandidates = async () =>
       q<{ word_id: number }>(
         `SELECT DISTINCT i.word_id FROM quiz_run_items i
