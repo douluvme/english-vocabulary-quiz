@@ -13,6 +13,11 @@ const MENUS = [
     title: "주차별 퀴즈 리셋",
     description: "주차를 골라 객관식·주관식 진행을 처음으로 되돌립니다.",
   },
+  {
+    href: "/admin/delete",
+    title: "단어장 삭제",
+    description: "등록된 주차 단어장을 퀴즈 기록과 함께 삭제합니다.",
+  },
 ] as const;
 
 export default function AdminPage() {

@@ -281,3 +281,64 @@ describe("주차별 퀴즈 리셋(관리자 메뉴)", () => {
     await expect(svc.resetWeek(999999, ["mcq"])).rejects.toThrow();
   });
 });
+
+describe("단어장 삭제(관리자 메뉴)", () => {
+  const small = rows.slice(0, 40);
+  const get = async (w: number) => (await svc.listWeeks()).find((x) => x.id === w);
+
+  it("목록은 최신순(시작 월요일이 늦은 순)으로 나온다", async () => {
+    await svc.importWeek("2027-02-01", small);
+    await svc.importWeek("2026-10-05", small);
+    await svc.importWeek("2027-03-01", small);
+    const dates = (await svc.listWeeks()).map((w) => w.startDate);
+    expect(dates.length).toBeGreaterThanOrEqual(3);
+    expect(dates).toEqual([...dates].sort().reverse());
+    expect(dates[0]).toBe("2027-03-01");
+  });
+
+  it("삭제하면 단어·퀴즈 기록·문항이 함께 지워지고, 지운 개수를 돌려준다. 다른 주차는 그대로다", async () => {
+    const { weekId: target } = await svc.importWeek("2027-04-05", small);
+    const { weekId: other } = await svc.importWeek("2027-04-12", small);
+
+    // 대상 주차: 끝난 퀴즈 1개(객관식) + 풀던 퀴즈 1개(주관식)
+    const finished = await svc.startQuiz(target, "mcq");
+    for (;;) {
+      const v = await svc.getRunView(finished);
+      if (!v?.question) break;
+      await svc.submitAnswer(finished, v.question.itemId, correctMeaning(v.question.word));
+    }
+    const running = await svc.startQuiz(target, "short");
+    expect((await get(target))!.runCount).toBe(2);
+
+    // 다른 주차에도 퀴즈 기록을 하나 만들어 둔다.
+    const otherRun = await svc.startQuiz(other, "mcq");
+
+    const deleted = await svc.deleteWeek(target);
+    expect(deleted).toEqual({ startDate: "2027-04-05", words: 40, runs: 2 });
+
+    expect(await get(target)).toBeUndefined();
+    expect(await svc.getRunView(finished)).toBeNull();
+    expect(await svc.getResult(finished)).toBeNull();
+    expect(await svc.getRunView(running)).toBeNull();
+    await expect(svc.startQuiz(target, "mcq")).rejects.toThrow();
+
+    // 다른 주차는 단어도 퀴즈 기록도 그대로다.
+    expect(await get(other)).toMatchObject({ total: 40, runCount: 1 });
+    expect((await svc.getRunView(otherRun))!.total).toBe(40);
+  });
+
+  it("같은 시작일을 삭제한 뒤에는 다시 등록할 수 있다", async () => {
+    const { weekId } = await svc.importWeek("2027-05-03", small);
+    await svc.deleteWeek(weekId);
+    const again = await svc.importWeek("2027-05-03", small);
+    expect(again.weekId).not.toBe(weekId);
+    expect(await get(again.weekId)).toMatchObject({ total: 40, runCount: 0 });
+  });
+
+  it("없는(이미 삭제된) 주차를 지우면 오류", async () => {
+    const { weekId } = await svc.importWeek("2027-06-07", small);
+    await svc.deleteWeek(weekId);
+    await expect(svc.deleteWeek(weekId)).rejects.toThrow("이미 삭제되었거나");
+    await expect(svc.deleteWeek(999999)).rejects.toThrow();
+  });
+});

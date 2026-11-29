@@ -3,11 +3,13 @@
 import { revalidatePath } from "next/cache";
 import {
   MODES,
+  deleteWeek,
   getRunView,
   resetWeek,
   startQuiz,
   submitAnswer,
   type AnswerResult,
+  type DeletedWeek,
   type Mode,
   type QuestionView,
 } from "@/lib/service";
@@ -40,6 +42,22 @@ export async function resetWeekAction(weekId: number, target: ResetTarget): Prom
     return { ok: true };
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : "리셋하지 못했습니다." };
+  }
+}
+
+export type DeleteResult = { ok: true; deleted: DeletedWeek } | { ok: false; error: string };
+
+/** 관리자 메뉴: 주차의 단어장(단어와 퀴즈 기록 포함)을 삭제한다. 되돌릴 수 없다. */
+export async function deleteWeekAction(weekId: number): Promise<DeleteResult> {
+  if (!Number.isInteger(weekId)) return { ok: false, error: "잘못된 요청입니다." };
+  try {
+    const deleted = await deleteWeek(weekId);
+    revalidatePath("/");
+    revalidatePath("/admin/reset");
+    revalidatePath("/admin/delete");
+    return { ok: true, deleted };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : "삭제하지 못했습니다." };
   }
 }
 

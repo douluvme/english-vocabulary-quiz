@@ -30,8 +30,11 @@ export interface WeekSummary {
   /** 모드별 사이클(1부터. 풀을 모두 쓰고 다시 시작할 때마다 +1) */
   cycle: Record<Mode, number>;
   inProgress: { runId: number; mode: Mode; answered: number; total: number }[];
+  /** 이 주차에 쌓인 퀴즈 기록 수(끝난 것과 진행 중인 것 모두). 삭제하면 함께 지워진다. */
+  runCount: number;
 }
 
+/** 등록된 주차를 최신순(시작 월요일이 늦은 순)으로 돌려준다. */
 export async function listWeeks(): Promise<WeekSummary[]> {
   const db = await getDb();
   const weeks = await db.query<{
@@ -42,9 +45,11 @@ export async function listWeeks(): Promise<WeekSummary[]> {
     total: number;
     used_mcq: number;
     used_short: number;
+    run_count: number;
   }>(`
     SELECT w.id, w.start_date::text AS start_date, w.cycle_mcq, w.cycle_short,
       (SELECT count(*)::int FROM words x WHERE x.week_id = w.id) AS total,
+      (SELECT count(*)::int FROM quiz_runs r WHERE r.week_id = w.id) AS run_count,
       (SELECT count(DISTINCT i.word_id)::int
          FROM quiz_run_items i JOIN quiz_runs r ON r.id = i.run_id
         WHERE r.week_id = w.id AND r.mode = 'mcq' AND r.cycle = w.cycle_mcq) AS used_mcq,
@@ -77,6 +82,7 @@ export async function listWeeks(): Promise<WeekSummary[]> {
       total: w.total,
       used: { mcq: w.used_mcq, short: w.used_short },
       cycle,
+      runCount: w.run_count,
       // 현재 사이클의 풀던 퀴즈만 "이어서 풀기" 대상이다(startQuiz가 재개하는 것과 같은 기준).
       inProgress: runs
         .filter((r) => r.week_id === w.id && r.cycle === cycle[r.mode])
@@ -102,6 +108,33 @@ export async function resetWeek(weekId: number, modes: readonly Mode[]): Promise
       await q(`UPDATE weeks SET ${col} = ${col} + 1 WHERE id = $1`, [weekId]);
       await q("DELETE FROM quiz_runs WHERE week_id = $1 AND mode = $2 AND finished_at IS NULL", [weekId, mode]);
     }
+  });
+}
+
+export interface DeletedWeek {
+  startDate: string; // YYYY-MM-DD
+  words: number;
+  runs: number;
+}
+
+/**
+ * 주차의 단어장을 삭제한다(관리자 메뉴). 되돌릴 수 없다.
+ * 단어, 퀴즈 기록(끝난 것과 진행 중인 것 모두), 문항이 외래 키의 ON DELETE CASCADE로 함께 지워진다.
+ * 무엇이 지워졌는지 화면에 보여 주기 위해 삭제 전에 개수를 센다.
+ */
+export async function deleteWeek(weekId: number): Promise<DeletedWeek> {
+  const db = await getDb();
+  return db.tx(async (q) => {
+    const rows = await q<{ start_date: string; words: number; runs: number }>(
+      `SELECT w.start_date::text AS start_date,
+         (SELECT count(*)::int FROM words x WHERE x.week_id = w.id) AS words,
+         (SELECT count(*)::int FROM quiz_runs r WHERE r.week_id = w.id) AS runs
+       FROM weeks w WHERE w.id = $1 FOR UPDATE`,
+      [weekId],
+    );
+    if (rows.length === 0) throw new Error("이미 삭제되었거나 존재하지 않는 주차입니다.");
+    await q("DELETE FROM weeks WHERE id = $1", [weekId]);
+    return { startDate: rows[0].start_date, words: rows[0].words, runs: rows[0].runs };
   });
 }
 
