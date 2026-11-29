@@ -1,7 +1,6 @@
 import { NextResponse } from "next/server";
 import { MAX_MEANING_LEN, MAX_WORD_LEN, MAX_WORDS, MIN_WORDS, parseRows } from "@/lib/excel";
-import { WeekExistsError, importWeek, setWeekSourceKey } from "@/lib/service";
-import { putJson, storageEnabled } from "@/lib/storage";
+import { WeekExistsError, importWeek } from "@/lib/service";
 import { isMonday } from "@/lib/week";
 
 // 단어장 저장 엔드포인트. 업로드 화면이 엑셀을 브라우저에서 읽어 JSON으로 보낸다.
@@ -46,18 +45,7 @@ export async function POST(request: Request) {
 
   try {
     const { weekId, count } = await importWeek(startDate, parsed.rows);
-    // 업로드 원본을 Neon Object Storage에 보관한다. 실패해도 DB 저장은 이미 끝났으므로 가져오기는 성공으로 처리한다.
-    let archived = false;
-    if (storageEnabled()) {
-      try {
-        const key = await putJson(`imports/${startDate}.json`, { startDate, rows: parsed.rows });
-        await setWeekSourceKey(weekId, key);
-        archived = true;
-      } catch (e) {
-        console.error("source archive failed", e);
-      }
-    }
-    return NextResponse.json({ weekId, count, archived });
+    return NextResponse.json({ weekId, count });
   } catch (e) {
     if (e instanceof WeekExistsError) {
       return NextResponse.json({ error: "이미 등록된 주차입니다." }, { status: 409 });

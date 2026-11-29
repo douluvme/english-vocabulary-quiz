@@ -367,17 +367,6 @@ export async function getResult(runId: number): Promise<ResultView | null> {
 
 export class WeekExistsError extends Error {}
 
-export async function setWeekSourceKey(weekId: number, key: string): Promise<void> {
-  const db = await getDb();
-  await db.query("UPDATE weeks SET source_key = $2 WHERE id = $1", [weekId, key]);
-}
-
-export async function getWeekSourceKey(weekId: number): Promise<string | null> {
-  const db = await getDb();
-  const rows = await db.query<{ source_key: string | null }>("SELECT source_key FROM weeks WHERE id = $1", [weekId]);
-  return rows[0]?.source_key ?? null;
-}
-
 /** 단어장을 새 주차로 저장한다. 이미 있는 주차면 WeekExistsError. */
 export async function importWeek(startDate: string, rows: ImportRow[]): Promise<{ weekId: number; count: number }> {
   const db = await getDb();

@@ -52,9 +52,6 @@ CREATE TABLE IF NOT EXISTS quiz_run_items (
   answered_at TIMESTAMPTZ
 );
 CREATE INDEX IF NOT EXISTS quiz_run_items_run_idx ON quiz_run_items(run_id);
--- 업로드 원본을 보관한 Object Storage 키. 저장소를 쓰지 않으면 NULL.
-ALTER TABLE weeks ADD COLUMN IF NOT EXISTS source_key TEXT;
-
 -- 마이그레이션: 예전 스키마(주차당 cycle 하나, 두 모드가 공유)에서 모드별 사이클로.
 -- 예전 cycle 값을 두 모드에 그대로 복사한다. 기존 quiz_runs.cycle 값과 맞아서 기록이 그대로 이어진다.
 -- 예전 버전 코드가 함께 돌고 있어도 깨지지 않도록 예전 cycle 컬럼은 지우지 않고 남겨 둔다(더 이상 쓰지 않음).
