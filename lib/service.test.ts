@@ -342,3 +342,196 @@ describe("단어장 삭제(관리자 메뉴)", () => {
     await expect(svc.deleteWeek(999999)).rejects.toThrow();
   });
 });
+
+describe("괄호가 있는 뜻을 주관식으로 풀기", () => {
+  it("괄호 부분을 뺀 답도 정답으로 채점하고, 결과 화면에는 원문 뜻을 보여 준다", async () => {
+    const { weekId: w } = await svc.importWeek("2027-07-05", [
+      { no: 1, word: "ventilate", meaning: "환기하다; (의견을) 표명하다" },
+      { no: 2, word: "prudent", meaning: "신중한 (조심스러운), 현명한" },
+      { no: 3, word: "plain", meaning: "가" },
+      { no: 4, word: "other", meaning: "나" },
+    ]);
+    // 단어별로 낼 답과 기대 결과. 출제 순서는 무작위라 단어 이름으로 찾아 답한다.
+    const plan: Record<string, { answer: string; correct: boolean }> = {
+      ventilate: { answer: "표명하다", correct: true }, // 괄호 부분을 뺀 답
+      prudent: { answer: "신중한", correct: true },
+      plain: { answer: "가", correct: true },
+      other: { answer: "표명", correct: false }, // 부분 일치는 오답
+    };
+    const runId = await svc.startQuiz(w, "short");
+    for (;;) {
+      const v = await svc.getRunView(runId);
+      if (!v?.question) break;
+      const step = plan[v.question.word];
+      const res = await svc.submitAnswer(runId, v.question.itemId, step.answer);
+      expect(res.isCorrect).toBe(step.correct);
+    }
+    const result = await svc.getResult(runId);
+    expect(result).toMatchObject({ total: 4, correct: 3, wrong: 1 });
+    expect(result!.wrongItems).toEqual([{ word: "other", meaning: "나", userAnswer: "표명" }]);
+  });
+});
+
+describe("틀린 단어 복습", () => {
+  const small = rows.slice(0, 40);
+  const get = async (w: number) => (await svc.listWeeks()).find((x) => x.id === w)!;
+  const firstMeaning = (word: string) => `뜻${word.replace("word", "")}-가`;
+  const rightAnswer = (mode: "mcq" | "short", word: string) => (mode === "mcq" ? correctMeaning(word) : firstMeaning(word));
+
+  /** 퀴즈 한 회차를 끝까지 푼다. wrongCount개는 일부러 틀리고, 틀린 단어와 전체 출제 단어를 돌려준다. */
+  async function play(runId: number, mode: "mcq" | "short", wrongCount: number) {
+    const wrongWords: string[] = [];
+    const asked: string[] = [];
+    for (let n = 0; ; n++) {
+      const v = await svc.getRunView(runId);
+      if (!v?.question) break;
+      const q = v.question;
+      asked.push(q.word);
+      const wrong = n < wrongCount;
+      let answer = rightAnswer(mode, q.word);
+      if (wrong) {
+        answer = mode === "mcq" ? q.choices!.find((c) => c !== answer)! : "틀린답";
+        wrongWords.push(q.word);
+      }
+      expect((await svc.submitAnswer(runId, q.itemId, answer)).isCorrect).toBe(!wrong);
+    }
+    return { wrongWords, asked };
+  }
+
+  it("오답 목록은 모드별로 분리되고, 복습 회차는 그 오답만 출제하며 일반 퀴즈의 진행에 영향을 주지 않는다", async () => {
+    const { weekId: w } = await svc.importWeek("2027-08-02", small);
+    const normal = await svc.startQuiz(w, "mcq");
+    const { wrongWords } = await play(normal, "mcq", 10);
+    expect(wrongWords).toHaveLength(10);
+
+    const before = await get(w);
+    expect(before.wrong).toEqual({ mcq: 10, short: 0 });
+    expect(before.used).toEqual({ mcq: 40, short: 0 });
+
+    // 주관식에는 오답이 없으므로 복습할 수 없다.
+    await expect(svc.startReview(w, "short")).rejects.toThrow("복습할 오답이 없습니다");
+
+    // 객관식 복습: 출제 단어 = 현재 오답 전부, 보기 4개, kind = review
+    const review = await svc.startReview(w, "mcq");
+    expect(review).not.toBe(normal);
+    const view = await svc.getRunView(review);
+    expect(view).toMatchObject({ kind: "review", mode: "mcq", total: 10, answered: 0, finished: false });
+    expect(view!.question!.choices).toHaveLength(4);
+
+    // 진행 중인 복습은 이어서 푼다(새로 만들지 않는다).
+    expect(await svc.startReview(w, "mcq")).toBe(review);
+
+    // 복습은 출제 진행·사이클·이어풀기에 반영되지 않는다.
+    const during = await get(w);
+    expect(during.used).toEqual({ mcq: 40, short: 0 });
+    expect(during.cycle).toEqual({ mcq: 1, short: 1 });
+    expect(during.inProgress).toEqual([]);
+    expect(during.reviewInProgress).toEqual([{ runId: review, mode: "mcq", answered: 0, total: 10 }]);
+
+    // 복습 회차의 단어 집합이 오답 단어 집합과 같다.
+    const { asked } = await play(review, "mcq", 4); // 6개 맞히고 4개 틀린다
+    expect([...asked].sort()).toEqual([...wrongWords].sort());
+  });
+
+  it("복습에서 맞히면 오답 목록에서 빠지고 틀리면 남는다. 결과 화면은 남은 오답 수를 보여 준다", async () => {
+    const { weekId: w } = await svc.importWeek("2027-08-09", small);
+    await play(await svc.startQuiz(w, "mcq"), "mcq", 8);
+    expect((await get(w)).wrong.mcq).toBe(8);
+
+    // 첫 복습: 8개 중 3개 틀림 → 5개는 목록에서 빠진다.
+    const review1 = await svc.startReview(w, "mcq");
+    const r1 = await play(review1, "mcq", 3);
+    expect(await svc.getResult(review1)).toMatchObject({
+      kind: "review",
+      total: 8,
+      correct: 5,
+      wrong: 3,
+      remainingWrong: 3,
+    });
+    expect((await get(w)).wrong.mcq).toBe(3);
+    expect((await get(w)).reviewInProgress).toEqual([]);
+
+    // 두 번째 복습은 방금 틀린 3개만 출제한다.
+    const review2 = await svc.startReview(w, "mcq");
+    expect(review2).not.toBe(review1);
+    const r2 = await play(review2, "mcq", 0);
+    expect([...r2.asked].sort()).toEqual([...r1.wrongWords].sort());
+
+    // 모두 맞혔으니 오답이 없고, 더는 복습할 수 없다.
+    expect((await get(w)).wrong.mcq).toBe(0);
+    expect(await svc.getResult(review2)).toMatchObject({ remainingWrong: 0 });
+    await expect(svc.startReview(w, "mcq")).rejects.toThrow("복습할 오답이 없습니다");
+  });
+
+  it("일반 퀴즈에서 나중에 맞혀도 오답 목록에서 빠진다(가장 최근 답 기준)", async () => {
+    const { weekId: w } = await svc.importWeek("2027-08-16", small);
+    await play(await svc.startQuiz(w, "mcq"), "mcq", 5);
+    expect((await get(w)).wrong.mcq).toBe(5);
+
+    // 풀을 모두 썼으니 리셋 없이도 다음 퀴즈는 사이클 2로 전체 단어를 다시 출제한다. 전부 맞힌다.
+    const second = await svc.startQuiz(w, "mcq");
+    expect((await svc.getRunView(second))!.kind).toBe("normal");
+    await play(second, "mcq", 0);
+    expect((await get(w)).wrong.mcq).toBe(0);
+  });
+
+  it("모드별로 독립: 주관식에서 틀린 단어는 주관식 복습 대상일 뿐 객관식 복습 대상이 아니다", async () => {
+    const { weekId: w } = await svc.importWeek("2027-08-23", small);
+    await play(await svc.startQuiz(w, "short"), "short", 3);
+    expect((await get(w)).wrong).toEqual({ mcq: 0, short: 3 });
+    await expect(svc.startReview(w, "mcq")).rejects.toThrow("복습할 오답이 없습니다");
+
+    const review = await svc.startReview(w, "short");
+    const view = await svc.getRunView(review);
+    expect(view).toMatchObject({ kind: "review", mode: "short", total: 3 });
+    expect(view!.question!.choices).toBeNull(); // 주관식 복습은 보기가 없다
+  });
+
+  it("주차 리셋은 오답 목록과 복습 회차를 지우지 않는다. 주차를 삭제하면 복습 기록도 함께 지워진다", async () => {
+    const { weekId: w } = await svc.importWeek("2027-08-30", small);
+    await play(await svc.startQuiz(w, "mcq"), "mcq", 3);
+    const review = await svc.startReview(w, "mcq"); // 풀던 복습으로 남겨 둔다
+
+    await svc.resetWeek(w, ["mcq", "short"]);
+    const afterReset = await get(w);
+    expect(afterReset.used).toEqual({ mcq: 0, short: 0 }); // 출제 풀은 되돌려졌다
+    expect(afterReset.wrong.mcq).toBe(3); // 오답 목록은 그대로
+    expect(afterReset.reviewInProgress.map((r) => r.runId)).toEqual([review]); // 풀던 복습도 그대로
+    expect(await svc.getRunView(review)).not.toBeNull();
+
+    // 복습 기록도 삭제 모달의 퀴즈 기록 수에 포함되고, 주차 삭제 시 연쇄로 지워진다.
+    expect(afterReset.runCount).toBe(2); // 일반 1 + 복습 1
+    expect(await svc.deleteWeek(w)).toMatchObject({ words: 40, runs: 2 });
+    expect(await svc.getRunView(review)).toBeNull();
+  });
+
+  it("리셋 뒤에 복습 회차가 있어도 일반 퀴즈의 출제 후보에서 복습 단어가 빠지지 않는다", async () => {
+    const { weekId: w } = await svc.importWeek("2027-09-13", small);
+    await play(await svc.startQuiz(w, "mcq"), "mcq", 6);
+    await svc.resetWeek(w, ["mcq"]); // 사이클 2: 출제 풀은 비워지고 오답 6개는 남는다
+    const review = await svc.startReview(w, "mcq"); // 복습 회차도 사이클 2로 기록된다
+    expect((await get(w)).used.mcq).toBe(0);
+
+    const next = await svc.startQuiz(w, "mcq");
+    expect(next).not.toBe(review);
+    // 복습 단어 6개가 후보에서 빠지면 34문제가 된다. 40개 전부가 후보여야 한다.
+    expect((await svc.getRunView(next))!.total).toBe(40);
+  });
+
+  it("복습 회차는 일반 퀴즈의 이어풀기·출제 후보에 끼어들지 않는다", async () => {
+    const { weekId: w } = await svc.importWeek("2027-09-06", small);
+    const normal = await svc.startQuiz(w, "mcq");
+    await play(normal, "mcq", 4);
+    const review = await svc.startReview(w, "mcq"); // 풀던 복습(진행 중)
+    expect(await get(w)).toMatchObject({ used: { mcq: 40, short: 0 } });
+
+    // 일반 퀴즈를 시작하면 풀던 복습을 이어받지 않고 새 일반 회차를 만든다(풀을 모두 썼으니 사이클 2).
+    const next = await svc.startQuiz(w, "mcq");
+    expect(next).not.toBe(review);
+    expect((await svc.getRunView(next))!.kind).toBe("normal");
+    const week = await get(w);
+    expect(week.cycle.mcq).toBe(2);
+    expect(week.inProgress).toEqual([{ runId: next, mode: "mcq", answered: 0, total: 40 }]);
+    expect(week.reviewInProgress.map((r) => r.runId)).toEqual([review]);
+  });
+});

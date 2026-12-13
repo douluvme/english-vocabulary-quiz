@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { startQuizAction } from "@/app/actions";
+import { ReviewButton } from "@/components/ReviewButton";
 import type { Mode } from "@/lib/service";
 
 export interface WeekOption {
@@ -12,6 +13,10 @@ export interface WeekOption {
   /** 모드별로 현재 사이클에서 이미 출제된 단어 수 (객관식·주관식은 별개의 풀) */
   used: Record<Mode, number>;
   inProgress: { mode: Mode; answered: number; total: number }[];
+  /** 모드별 복습 대상(가장 최근 답이 오답인 단어) 수 */
+  wrong: Record<Mode, number>;
+  /** 풀던 복습 퀴즈 */
+  reviewInProgress: { mode: Mode; answered: number; total: number }[];
 }
 
 const MODE_NAME: Record<Mode, string> = { mcq: "객관식", short: "주관식" };
@@ -25,6 +30,8 @@ export function StartForm({ weeks }: { weeks: WeekOption[] }) {
 
   const week = weeks.find((w) => w.id === weekId);
   const resuming = week?.inProgress.find((p) => p.mode === mode);
+  const reviewing = week?.reviewInProgress.find((p) => p.mode === mode);
+  const wrongCount = week?.wrong[mode] ?? 0;
 
   function start() {
     setError(null);
@@ -87,6 +94,23 @@ export function StartForm({ weeks }: { weeks: WeekOption[] }) {
       >
         {pending ? "준비 중…" : resuming ? `이어서 풀기 (${resuming.answered}/${resuming.total})` : "퀴즈 시작"}
       </button>
+      {week && (
+        <div className="-mt-2 flex flex-col gap-2">
+          <ReviewButton
+            weekId={week.id}
+            mode={mode}
+            disabled={!reviewing && wrongCount === 0}
+            label={
+              reviewing
+                ? `복습 이어서 풀기 (${reviewing.answered}/${reviewing.total})`
+                : `틀린 단어 복습 (${wrongCount}개)`
+            }
+          />
+          {!reviewing && wrongCount === 0 && (
+            <p className="text-center text-sm text-zinc-500">{MODE_NAME[mode]}에서 복습할 오답이 없어요.</p>
+          )}
+        </div>
+      )}
       {error && (
         <p role="alert" className="text-sm text-rose-600">
           {error}

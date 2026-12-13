@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { connection } from "next/server";
 import { Suspense } from "react";
+import { ReviewButton } from "@/components/ReviewButton";
 import { getResult, getRunView } from "@/lib/service";
 import { weekLabelWithDate } from "@/lib/week";
 
@@ -22,8 +23,9 @@ async function Result({ params }: { params: Promise<{ runId: string }> }) {
       <header>
         <p className="text-sm text-zinc-500">
           {weekLabelWithDate(result.startDate)} · {result.mode === "mcq" ? "객관식" : "주관식"}
+          {result.kind === "review" && " · 복습"}
         </p>
-        <h1 className="mt-1 text-3xl font-bold tracking-tight">결과</h1>
+        <h1 className="mt-1 text-3xl font-bold tracking-tight">{result.kind === "review" ? "복습 결과" : "결과"}</h1>
       </header>
 
       <div className="grid grid-cols-2 gap-3 text-center">
@@ -56,6 +58,18 @@ async function Result({ params }: { params: Promise<{ runId: string }> }) {
         <p className="rounded-lg border border-zinc-200 p-6 text-center text-lg dark:border-zinc-800">
           모두 맞혔어요! 🎉
         </p>
+      )}
+
+      {result.remainingWrong > 0 && (
+        <ReviewButton
+          weekId={result.weekId}
+          mode={result.mode}
+          label={
+            result.kind === "review"
+              ? `남은 오답 다시 복습 (${result.remainingWrong}개)`
+              : `틀린 단어 복습하기 (${result.remainingWrong}개)`
+          }
+        />
       )}
 
       <Link

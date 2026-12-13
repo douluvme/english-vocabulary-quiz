@@ -77,12 +77,18 @@ describe("예전 스키마 → 모드별 사이클 마이그레이션", () => {
     expect((await db.query("SELECT id FROM quiz_runs")).length).toBe(2);
     expect((await db.query("SELECT id FROM quiz_run_items")).length).toBe(3);
 
+    // 복습 구분 컬럼(kind)이 생기고, 기존 퀴즈 기록은 모두 일반 퀴즈('normal')가 된다.
+    const kinds = await db.query<{ kind: string }>("SELECT kind FROM quiz_runs ORDER BY id");
+    expect(kinds.map((r) => r.kind)).toEqual(["normal", "normal"]);
+
     // 새 서비스 코드가 옮겨진 DB를 바로 읽을 수 있다: 주관식(사이클 2)은 단어 1개 사용, 객관식(사이클 2)은 아직 0개.
     const svc = await import("./service");
     const w = (await svc.listWeeks()).find((x) => x.startDate === "2026-11-30")!;
     expect(w.cycle).toEqual({ mcq: 2, short: 2 });
     expect(w.used).toEqual({ mcq: 0, short: 1 });
     expect(w.inProgress.map((r) => r.mode)).toEqual(["short"]);
+    expect(w.wrong).toEqual({ mcq: 0, short: 0 }); // 옛 기록에는 답한 문항이 없어 오답이 없다
+    expect(w.reviewInProgress).toEqual([]);
   });
 
   it("스키마를 다시 적용(재시작)해도 값이 바뀌지 않는다(멱등)", async () => {

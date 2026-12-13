@@ -55,11 +55,36 @@ export function normalizeAnswer(s: string): string {
   return s.normalize("NFC").trim().replace(/\s+/g, " ");
 }
 
-/** 여러 뜻 중 하나와 정확히 일치하면 정답. 부분 일치는 오답. */
+// 괄호 한 쌍과 그 안의 내용. 반각 ( )와 전각 （ ） 모두. 안쪽 괄호부터 지우려고 괄호가 없는 내용만 잡는다.
+const PAREN_GROUP = /[(（][^()（）]*[)）]/g;
+
+/**
+ * 뜻 하나에서 정답으로 인정하는 입력 목록을 만든다.
+ * - 정규화한 원문 그대로
+ * - 괄호와 그 안의 내용을 모두 뺀 나머지 (괄호는 보충 설명이라 생략해도 된다)
+ *   예) "(의견을) 표명하다" → "표명하다", "신중한 (조심스러운)" → "신중한"
+ * 괄호를 빼면 아무것도 남지 않는 뜻(예: "(참고)")은 원문만 허용한다. 빈 답은 정답이 될 수 없다.
+ */
+export function answerVariants(meaning: string): string[] {
+  const full = normalizeAnswer(meaning);
+  let stripped = full;
+  let prev: string;
+  do {
+    prev = stripped;
+    stripped = stripped.replace(PAREN_GROUP, " "); // 중첩 괄호는 안쪽부터 반복해서 지운다
+  } while (stripped !== prev);
+  stripped = normalizeAnswer(stripped);
+  return stripped && stripped !== full ? [full, stripped] : [full];
+}
+
+/**
+ * 여러 뜻 중 하나라도 일치하면 정답. 부분 일치는 오답.
+ * 뜻에 괄호가 있으면 괄호 부분을 뺀 형태도 정답으로 본다(answerVariants).
+ */
 export function checkShortAnswer(input: string, meanings: readonly string[]): boolean {
   const a = normalizeAnswer(input);
   if (!a) return false;
-  return meanings.some((m) => normalizeAnswer(m) === a);
+  return meanings.some((m) => answerVariants(m).includes(a));
 }
 
 export interface ChoiceSource {

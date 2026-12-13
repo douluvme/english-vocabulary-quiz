@@ -15,7 +15,7 @@ async function Quiz({ params }: { params: Promise<{ runId: string }> }) {
   if (view.finished || !view.question) redirect(`/result/${runId}`);
 
   // key로 run이 바뀌면 상태를 초기화한다
-  return <QuizClient key={runId} runId={runId} mode={view.mode} initial={view.question} />;
+  return <QuizClient key={runId} runId={runId} mode={view.mode} kind={view.kind} initial={view.question} />;
 }
 
 export default function QuizPage({ params }: { params: Promise<{ runId: string }> }) {

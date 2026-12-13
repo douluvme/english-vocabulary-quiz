@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { submitAnswerAction } from "@/app/actions";
-import type { Mode, QuestionView } from "@/lib/service";
+import type { Mode, QuestionView, RunKind } from "@/lib/service";
 
 interface Feedback {
   isCorrect: boolean;
@@ -13,7 +13,17 @@ interface Feedback {
   next: QuestionView | null;
 }
 
-export function QuizClient({ runId, mode, initial }: { runId: number; mode: Mode; initial: QuestionView }) {
+export function QuizClient({
+  runId,
+  mode,
+  kind,
+  initial,
+}: {
+  runId: number;
+  mode: Mode;
+  kind: RunKind;
+  initial: QuestionView;
+}) {
   const router = useRouter();
   const [question, setQuestion] = useState(initial);
   const [feedback, setFeedback] = useState<Feedback | null>(null);
@@ -80,7 +90,10 @@ export function QuizClient({ runId, mode, initial }: { runId: number; mode: Mode
           <span>
             {question.index} / {question.total}
           </span>
-          <span>{mode === "mcq" ? "객관식" : "주관식"}</span>
+          <span>
+            {mode === "mcq" ? "객관식" : "주관식"}
+            {kind === "review" && " · 복습"}
+          </span>
         </div>
         <div className="h-2 overflow-hidden rounded-full bg-zinc-200 dark:bg-zinc-800">
           <div className="h-full bg-emerald-500 transition-all" style={{ width: `${progress}%` }} />
@@ -130,7 +143,7 @@ export function QuizClient({ runId, mode, initial }: { runId: number; mode: Mode
             value={text}
             onChange={(e) => setText(e.target.value)}
             disabled={pending || !!feedback}
-            placeholder="뜻을 입력하세요 (여러 뜻 중 하나)"
+            placeholder="뜻을 입력하세요 (여러 뜻 중 하나, 괄호 안은 생략 가능)"
             autoComplete="off"
             autoCapitalize="off"
             className="h-14 rounded-lg border border-zinc-300 bg-white px-4 text-lg dark:border-zinc-700 dark:bg-zinc-900"

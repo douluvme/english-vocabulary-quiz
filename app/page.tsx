@@ -31,6 +31,8 @@ async function Weeks() {
         total: w.total,
         used: w.used,
         inProgress: w.inProgress.map(({ mode, answered, total }) => ({ mode, answered, total })),
+        wrong: w.wrong,
+        reviewInProgress: w.reviewInProgress.map(({ mode, answered, total }) => ({ mode, answered, total })),
       }))}
     />
   );

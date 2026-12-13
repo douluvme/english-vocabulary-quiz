@@ -37,6 +37,8 @@ CREATE TABLE IF NOT EXISTS quiz_runs (
   week_id INT NOT NULL REFERENCES weeks(id) ON DELETE CASCADE,
   cycle INT NOT NULL,
   mode TEXT NOT NULL CHECK (mode IN ('mcq', 'short')),
+  -- 'review'는 틀린 단어 복습 회차. 출제 진행·사이클·이어풀기 같은 일반 퀴즈의 풀 계산에는 포함하지 않는다.
+  kind TEXT NOT NULL DEFAULT 'normal' CHECK (kind IN ('normal', 'review')),
   started_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   finished_at TIMESTAMPTZ
 );
@@ -73,6 +75,9 @@ ALTER TABLE weeks ALTER COLUMN cycle_mcq SET DEFAULT 1;
 ALTER TABLE weeks ALTER COLUMN cycle_mcq SET NOT NULL;
 ALTER TABLE weeks ALTER COLUMN cycle_short SET DEFAULT 1;
 ALTER TABLE weeks ALTER COLUMN cycle_short SET NOT NULL;
+
+-- 마이그레이션: 복습 회차 구분. 기존 기록은 모두 'normal'이 된다. 예전 코드가 kind 없이 insert해도 기본값이 채워진다.
+ALTER TABLE quiz_runs ADD COLUMN IF NOT EXISTS kind TEXT NOT NULL DEFAULT 'normal' CHECK (kind IN ('normal', 'review'));
 `;
 
 async function createPgDb(url: string): Promise<Db> {

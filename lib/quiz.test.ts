@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { checkShortAnswer, makeChoices, pickWords, shuffle, splitMeanings, type ChoiceSource } from "./quiz";
+import {
+  answerVariants,
+  checkShortAnswer,
+  makeChoices,
+  pickWords,
+  shuffle,
+  splitMeanings,
+  type ChoiceSource,
+} from "./quiz";
 import { isMonday, mostRecentMonday, weekLabel, weekLabelWithDate } from "./week";
 import { parseRows } from "./excel";
 
@@ -208,5 +216,56 @@ describe("parseRows (엑셀 → 단어 행)", () => {
       [4, "d", "라"],
     ]);
     expect(r.rows[0].meaning).toBe("1");
+  });
+});
+
+describe("괄호가 있는 뜻 (주관식)", () => {
+  it("answerVariants: 원문과, 괄호와 그 안의 내용을 뺀 형태를 만든다", () => {
+    expect(answerVariants("(의견을) 표명하다")).toEqual(["(의견을) 표명하다", "표명하다"]);
+    expect(answerVariants("신중한 (조심스러운)")).toEqual(["신중한 (조심스러운)", "신중한"]);
+    expect(answerVariants("가다 (오다) 떠나다")).toEqual(["가다 (오다) 떠나다", "가다 떠나다"]);
+    expect(answerVariants("환기하다")).toEqual(["환기하다"]); // 괄호가 없으면 원문뿐
+  });
+
+  it("answerVariants: 전각 괄호, 중첩 괄호, 여러 괄호를 처리한다", () => {
+    expect(answerVariants("（의견을） 표명하다")).toEqual(["（의견을） 표명하다", "표명하다"]);
+    expect(answerVariants("신중한 (조심스러운 (매우))")).toEqual(["신중한 (조심스러운 (매우))", "신중한"]);
+    expect(answerVariants("(가) 나 (다) 라")).toEqual(["(가) 나 (다) 라", "나 라"]);
+  });
+
+  it("answerVariants: 괄호를 빼면 아무것도 남지 않는 뜻은 원문만 허용한다(빈 답은 정답이 아니다)", () => {
+    expect(answerVariants("(참고)")).toEqual(["(참고)"]);
+    expect(answerVariants("(가) (나)")).toEqual(["(가) (나)"]);
+  });
+
+  it("answerVariants: 짝이 맞지 않는 괄호는 그대로 둔다", () => {
+    expect(answerVariants("가다 (오다")).toEqual(["가다 (오다"]);
+  });
+
+  it("괄호 부분을 뺀 답도 정답, 괄호까지 쓴 원문도 정답", () => {
+    const meanings = splitMeanings("환기하다; (의견을) 표명하다");
+    expect(meanings).toEqual(["환기하다", "(의견을) 표명하다"]);
+    expect(checkShortAnswer("표명하다", meanings)).toBe(true);
+    expect(checkShortAnswer("(의견을) 표명하다", meanings)).toBe(true);
+    expect(checkShortAnswer("환기하다", meanings)).toBe(true); // 여러 뜻 중 하나만 맞아도 정답
+    expect(checkShortAnswer("  표명하다 ", meanings)).toBe(true); // 공백 정규화
+  });
+
+  it("뜻 뒤에 괄호가 붙은 경우(신중한 (조심스러운))도 괄호 앞부분만으로 정답", () => {
+    const meanings = splitMeanings("신중한 (조심스러운), 현명한");
+    expect(meanings).toEqual(["신중한 (조심스러운)", "현명한"]);
+    expect(checkShortAnswer("신중한", meanings)).toBe(true);
+    expect(checkShortAnswer("현명한", meanings)).toBe(true);
+  });
+
+  it("부분 일치, 괄호 안의 내용만 쓴 답, 빈 입력은 여전히 오답", () => {
+    const meanings = splitMeanings("환기하다; (의견을) 표명하다");
+    expect(checkShortAnswer("표명", meanings)).toBe(false); // 부분 일치
+    expect(checkShortAnswer("의견을", meanings)).toBe(false); // 괄호 안 내용만
+    expect(checkShortAnswer("의견을 표명하다", meanings)).toBe(false); // 괄호 기호만 뺀 형태는 인정하지 않는다
+    expect(checkShortAnswer("", meanings)).toBe(false);
+    expect(checkShortAnswer("   ", meanings)).toBe(false);
+    // 전부 괄호인 뜻은 빈 입력으로 맞힐 수 없다
+    expect(checkShortAnswer("", ["(참고)"])).toBe(false);
   });
 });

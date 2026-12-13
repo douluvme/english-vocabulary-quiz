@@ -7,6 +7,7 @@ import {
   getRunView,
   resetWeek,
   startQuiz,
+  startReview,
   submitAnswer,
   type AnswerResult,
   type DeletedWeek,
@@ -24,6 +25,18 @@ export async function startQuizAction(weekId: number, mode: Mode): Promise<Start
     return { ok: true, runId: await startQuiz(weekId, mode) };
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : "퀴즈를 시작하지 못했습니다." };
+  }
+}
+
+/** 틀린 단어 복습을 시작한다(오답이 없으면 오류 메시지를 돌려준다). */
+export async function startReviewAction(weekId: number, mode: Mode): Promise<StartResult> {
+  if (!Number.isInteger(weekId) || (mode !== "mcq" && mode !== "short")) {
+    return { ok: false, error: "잘못된 요청입니다." };
+  }
+  try {
+    return { ok: true, runId: await startReview(weekId, mode) };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : "복습을 시작하지 못했습니다." };
   }
 }
 
