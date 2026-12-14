@@ -13,6 +13,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - Next.js 16(Cache Components): DB를 읽는 서버 컴포넌트는 `await connection()` + `<Suspense>`. 코드를 쓰기 전에 `node_modules/next/dist/docs`를 먼저 확인한다.
 - 스키마 변경은 `lib/db.ts`의 `SCHEMA_SQL`에 멱등 구문(`IF NOT EXISTS`)으로 추가한다. 컬럼 삭제 금지(롤링 배포 중 예전 코드가 깨진다).
 - 검증은 `npm run check`.
+- 보고는 간결하게: 결과, 바뀐 것, 확인한 것, 남은 위험 순으로 짧게. 기계적인 작업(커밋·푸시, 문서 한 줄 수정)은 점검과 보고도 가볍게 한다.
+- 반복하거나 여러 줄인 셸 작업은 일회용 `node -e`/`python -`가 아니라 `scripts/`의 `bash` 스크립트 파일로 만든다. 사용자 셸이 zsh라서 변수 단어 분리·와일드카드가 bash와 다르고(커밋 목록을 한 인자로 넘겨 검사가 헛돈 적이 있음), 파일로 두면 값이 출력에 섞이는 것도 막기 쉽다.
 
 ## 요청 틀
 
