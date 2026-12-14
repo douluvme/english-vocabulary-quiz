@@ -78,6 +78,13 @@ ALTER TABLE weeks ALTER COLUMN cycle_short SET NOT NULL;
 
 -- 마이그레이션: 복습 회차 구분. 기존 기록은 모두 'normal'이 된다. 예전 코드가 kind 없이 insert해도 기본값이 채워진다.
 ALTER TABLE quiz_runs ADD COLUMN IF NOT EXISTS kind TEXT NOT NULL DEFAULT 'normal' CHECK (kind IN ('normal', 'review'));
+
+-- 보안: Supabase는 public 스키마 테이블을 anon 키로 Data API에 노출한다. RLS를 켜고 정책을 만들지 않으면 그 경로는 전부 막힌다.
+-- 이 앱은 RLS를 우회하는 postgres 역할로 직접 접속하므로 동작에는 영향이 없다. 여러 번 실행해도 안전하다.
+ALTER TABLE weeks ENABLE ROW LEVEL SECURITY;
+ALTER TABLE words ENABLE ROW LEVEL SECURITY;
+ALTER TABLE quiz_runs ENABLE ROW LEVEL SECURITY;
+ALTER TABLE quiz_run_items ENABLE ROW LEVEL SECURITY;
 `;
 
 async function createPgDb(url: string): Promise<Db> {

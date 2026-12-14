@@ -102,4 +102,20 @@ describe("예전 스키마 → 모드별 사이클 마이그레이션", () => {
     );
     expect(rows[0]).toEqual({ cycle_mcq: 5, cycle_short: 2 }); // 예전 cycle(2)로 되돌아가지 않는다
   });
+
+  it("앱 테이블 4개에 RLS가 켜지고, 스키마를 다시 적용해도 유지된다", async () => {
+    const { getDb, SCHEMA_SQL } = await import("./db");
+    const db = await getDb();
+    await db.exec(SCHEMA_SQL);
+    const rows = await db.query<{ relname: string; relrowsecurity: boolean }>(
+      `SELECT relname, relrowsecurity FROM pg_class
+        WHERE relname IN ('weeks', 'words', 'quiz_runs', 'quiz_run_items') AND relkind = 'r' ORDER BY relname`,
+    );
+    expect(rows).toEqual([
+      { relname: "quiz_run_items", relrowsecurity: true },
+      { relname: "quiz_runs", relrowsecurity: true },
+      { relname: "weeks", relrowsecurity: true },
+      { relname: "words", relrowsecurity: true },
+    ]);
+  });
 });
