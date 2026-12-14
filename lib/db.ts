@@ -1,5 +1,5 @@
 // DB 접근 계층.
-// - DATABASE_URL이 있으면 `pg`로 Postgres(Neon 등)에 연결한다.
+// - DATABASE_URL이 있으면 `pg`로 Postgres(Supabase 등)에 연결한다.
 // - 없으면 개발용 임베디드 Postgres(PGlite)를 `.data/pglite`에 파일로 만들어 쓴다.
 // 두 드라이버를 같은 `query`/`tx` 인터페이스로 감싸서 나머지 코드는 차이를 모른다.
 

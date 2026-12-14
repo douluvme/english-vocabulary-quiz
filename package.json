@@ -11,8 +11,6 @@
     "check": "tsc --noEmit && eslint . && vitest run && next build"
   },
   "dependencies": {
-    "@neon/config": "^1.14.8",
-    "@neon/env": "^2.1.11",
     "next": "16.4.6",
     "pg": "^8.23.1",
     "react": "19.3.0",

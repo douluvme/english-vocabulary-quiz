@@ -1,6 +1,6 @@
 // 서비스 계층 통합 테스트: 기본은 메모리 PGlite로 실제 SQL을 돌린다.
 //
-// TEST_DATABASE_URL을 주면 그 Postgres(예: Neon)로 돌린다. 이때는 반드시 전용 스키마(quiz_test)를
+// TEST_DATABASE_URL을 주면 그 Postgres(예: Supabase)로 돌린다. 이때는 반드시 전용 스키마(quiz_test)를
 // 가리켜야 하고, 아니면 실제 데이터를 건드리지 않도록 테스트를 즉시 중단한다.
 //   TEST_DATABASE_URL='postgres://...?options=-c%20search_path%3Dquiz_test' npm test
 import { beforeAll, describe, expect, it } from "vitest";

@@ -1,5 +1,5 @@
 // Postgres 연결 지연 시간 비교(읽기 전용). 사용법:
-//   node --env-file=.env.local scripts/latency.mjs NEON=DATABASE_URL SUPABASE=SUPABASE_DATABASE_URL
+//   node --env-file=.env.local scripts/latency.mjs SUPABASE=DATABASE_URL
 // 인자는 `표시이름=환경변수이름` 형태이며, 연결 문자열은 출력하지 않는다. 데이터는 읽기만 하고 쓰지 않는다.
 import pg from "pg";
 

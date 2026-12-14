@@ -66,7 +66,7 @@ npx vitest run lib/service.test.ts -t "복습"      # 테스트 이름으로
 
 **마이그레이션 원칙:** `SCHEMA_SQL`은 새 DB용 `CREATE TABLE`과 기존 DB용 `ALTER ... IF NOT EXISTS`를 함께 가진다. 예전 `weeks.cycle` 컬럼처럼 대체된 컬럼도 지우지 않고 남긴다. `lib/db.migration.test.ts`가 예전 스키마 DB를 만들어 열어 보는 방식으로 검증한다.
 
-**배포:** Vercel(`vercel.json`이 함수 리전을 서울 `icn1`로 고정) + Supabase 서울. `DATABASE_URL`은 **Transaction pooler(6543)** 문자열이어야 한다. 직접 연결(`db.<ref>.supabase.co`)은 IPv6 전용이라 IPv4 환경에서 접속되지 않는다. 비밀번호에 `#`, `@`가 있으면 URL 인코딩이 필요하고 `.env` 파일에서는 `#` 뒤가 잘린다. Neon·S3는 더 이상 쓰지 않는다(`neon.ts`, `@neon/*`, `.neon`은 잔재).
+**배포:** Vercel(`vercel.json`이 함수 리전을 서울 `icn1`로 고정) + Supabase 서울. `DATABASE_URL`은 **Transaction pooler(6543)** 문자열이어야 한다. 직접 연결(`db.<ref>.supabase.co`)은 IPv6 전용이라 IPv4 환경에서 접속되지 않는다. 비밀번호에 `#`, `@`가 있으면 URL 인코딩이 필요하고 `.env` 파일에서는 `#` 뒤가 잘린다.
 
 ## 함정
 
