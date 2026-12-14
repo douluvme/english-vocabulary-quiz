@@ -45,7 +45,7 @@ else
 fi
 
 # .env 류는 절대 커밋하면 안 된다
-for f in "${files[@]}"; do
+for f in ${files[@]+"${files[@]}"}; do  # bash 3.2(macOS)는 set -u에서 빈 배열 확장을 오류로 본다
   case "$(basename "$f")" in .env|.env.*) [ "$(basename "$f")" = ".env.example" ] || report "$f" ".env 파일" "커밋 금지";; esac
   scan_file "$f"
 done
